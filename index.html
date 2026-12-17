@@ -4,6 +4,8 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>約會邀請 💌</title>
+<meta name="claude:search" content="A cute pink retro pixel-art game style date invitation page with a purple teddy bear. Tap YES or keep pressing No while YES grows bigger, then pick a date, choose activities, and get a date pass card with falling hearts. Similar to a will you go out with me interactive card.">
+<meta name="theme-color" content="#f47eab">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+TC:wght@700;900&family=Pixelify+Sans:wght@500;700&display=swap" rel="stylesheet">
@@ -82,6 +84,9 @@ h2{font-size:clamp(22px,6.6vw,30px);line-height:1.4;font-weight:900}
 .opt[aria-pressed=true]{--bd:#ff1f78;background:#fff0a3;color:#b0124f;transform:translateY(-2px)}
 .opt[aria-pressed=true]::after{content:" ✔"}
 .hint{min-height:22px;font-size:16px}
+.note{--bd:#e8467f;width:calc(100% - 8px);padding:10px 12px;background:#fff;color:var(--ink);font:inherit;font-size:17px;border:0;resize:none;color-scheme:light}
+.note::placeholder{color:#c98aa8}
+.btn:disabled{opacity:.75;cursor:wait}
 .shake{animation:shake .3s steps(3)}
 @keyframes shake{25%{transform:translateX(-6px)}75%{transform:translateX(6px)}}
 /* ---------- 確認卡 ---------- */
@@ -132,6 +137,7 @@ h2{font-size:clamp(22px,6.6vw,30px);line-height:1.4;font-weight:900}
     <div class="frame px card"><div id="bearC"></div></div>
     <h2>你想做什麼呢？</h2>
     <div class="grid" id="grid"></div>
+    <textarea class="px note" id="note" rows="2" maxlength="200" placeholder="想跟我說的話（選填）" aria-label="備註"></textarea>
     <p class="hint" id="hint">可以多選喔</p>
     <button class="btn px" id="lock">就是這個 🔒</button>
   </section>
@@ -247,7 +253,9 @@ const grid = $('#grid');
   });
   grid.appendChild(b);
 });
-$('#lock').addEventListener('click', () => {
+const lockBtn = $('#lock');
+lockBtn.addEventListener('click', async () => {
+  if (lockBtn.disabled) return;
   const chosen = [...grid.querySelectorAll('[aria-pressed=true]')].map(b => b.dataset.name);
   if (!chosen.length) {
     $('#hint').textContent = '至少選一個嘛～';
@@ -255,11 +263,45 @@ $('#lock').addEventListener('click', () => {
     return;
   }
   const [y, m, d] = dateEl.value.split('-').map(Number);
+  const dateText = new Date(y, m - 1, d).toLocaleDateString('zh-TW', {year:'numeric', month:'long', day:'numeric', weekday:'long'});
+  const planText = chosen.join('、');
+  const noteText = $('#note').value.trim();
   $('#tWho').textContent = NAME;
-  $('#tDate').textContent = new Date(y, m - 1, d).toLocaleDateString('zh-TW', {year:'numeric', month:'long', day:'numeric', weekday:'long'});
-  $('#tPlan').textContent = chosen.join('、');
+  $('#tDate').textContent = dateText;
+  $('#tPlan').textContent = planText;
+
+  /* 背景送出到 Web3Forms（不離開目前頁面） */
+  const oldLabel = lockBtn.textContent;
+  lockBtn.disabled = true; lockBtn.textContent = '傳送中...';
+  const ctrl = new AbortController();
+  const timer = setTimeout(() => ctrl.abort(), 8000);   // 網路太慢也不卡住，8 秒後照常進入下一頁
+  try {
+    const res = await fetch("https://api.web3forms.com/submit", {
+      method: "POST",
+      headers: { "Content-Type": "application/json", "Accept": "application/json" },
+      body: JSON.stringify({
+        access_key: "ee8f1fca-e698-4613-9656-0a43d801e50b",
+        subject: "收到新的約會確認啦！",
+        from_name: "約會邀請小網站",
+        name: NAME,
+        date: dateText,
+        activity: planText,
+        note: noteText || "（沒有備註）"
+      }),
+      signal: ctrl.signal
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok || data.success === false) console.warn('Web3Forms 送出失敗：', data.message || res.status);
+  } catch (err) {
+    console.warn('Web3Forms 無法送出：', err);
+  } finally {
+    clearTimeout(timer);
+  }
+
+  /* 無論成功與否都正常進入確認卡 */
   show(3);
   celebrate();
+  lockBtn.disabled = false; lockBtn.textContent = oldLabel;
 });
 
 /* ---------- 第四頁：飄落愛心與彩帶 ---------- */
